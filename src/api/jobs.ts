@@ -5,7 +5,8 @@ export interface JobCreateRequest {
   artifactKey: string
   artifactEndpoint: string
   mainClass: string
-  parameters?: Record<string, unknown>
+  parameters?: unknown
+  [key: string]: unknown
 }
 
 export interface JobStatus {
