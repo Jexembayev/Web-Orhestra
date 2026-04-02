@@ -1,4 +1,5 @@
 import axios, { AxiosError, AxiosInstance } from 'axios'
+import { getAdminToken } from '@/store/authStore'
 
 export interface ApiError {
   message: string
@@ -29,6 +30,15 @@ export function createClient(): AxiosInstance {
     headers: {
       'Content-Type': 'application/json',
     },
+  })
+
+  // Inject admin token on every request
+  apiClient.interceptors.request.use((config) => {
+    const token = getAdminToken()
+    if (token) {
+      config.headers['X-Orhestra-Admin-Key'] = token
+    }
+    return config
   })
 
   apiClient.interceptors.response.use(

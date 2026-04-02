@@ -1,5 +1,6 @@
 import { useState, useRef } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
+import axios from 'axios'
 import {
   fetchAdminConfig,
   uploadAdminConfigFile,
@@ -12,6 +13,7 @@ import { LoadingState, Spinner } from '@/components/ui/Spinner'
 import { JsonViewer } from '@/components/ui/JsonViewer'
 import { Badge } from '@/components/ui/Badge'
 import { ConfigPreview } from '@/components/ui/ConfigPreview'
+import { getAdminToken } from '@/store/authStore'
 import {
   Settings,
   Server,
@@ -27,8 +29,89 @@ import {
   FileText,
   LayoutGrid,
   Code2,
+  ShieldCheck,
+  ChevronDown,
+  ChevronRight,
 } from 'lucide-react'
 import clsx from 'clsx'
+
+// ── Auth tester ───────────────────────────────────────────────────────────────
+const HEADER_VARIANTS = ['ORHESTRA_ADMIN_KEY', 'X-Orhestra-Admin-Key', 'X-Admin-Key', 'Authorization']
+
+function AuthTester() {
+  const [open, setOpen]       = useState(false)
+  const [running, setRunning] = useState(false)
+  const [results, setResults] = useState<{ header: string; status: number | string; ok: boolean; body: unknown }[]>([])
+
+  const token = getAdminToken()
+
+  const run = async () => {
+    if (!token) return
+    setRunning(true)
+    setResults([])
+    const out: typeof results = []
+    for (const h of HEADER_VARIANTS) {
+      try {
+        const res = await axios.get('/api/v1/admin/config', {
+          headers: { [h]: token },
+          timeout: 6000,
+        })
+        out.push({ header: h, status: res.status, ok: true, body: res.data })
+      } catch (e: unknown) {
+        const ae = e as { response?: { status: number; data: unknown } }
+        out.push({ header: h, status: ae.response?.status ?? 'ERR', ok: false, body: ae.response?.data })
+      }
+      setResults([...out])
+    }
+    setRunning(false)
+  }
+
+  return (
+    <div className="border border-border rounded-xl overflow-hidden">
+      <button onClick={() => setOpen(!open)} className="w-full flex items-center gap-2 px-4 py-3 bg-surface-2 hover:bg-surface-3 transition-colors text-left">
+        {open ? <ChevronDown className="w-4 h-4 text-gray-500" /> : <ChevronRight className="w-4 h-4 text-gray-500" />}
+        <ShieldCheck className="w-4 h-4 text-yellow-500" />
+        <span className="text-sm font-medium text-gray-300">Auth Diagnostics</span>
+        <span className="text-xs text-gray-600 ml-1">— find the right header name</span>
+      </button>
+      {open && (
+        <div className="px-4 py-4 bg-surface-1 space-y-3">
+          <div className="flex items-center gap-3 px-3 py-2 bg-surface-2 rounded-lg text-xs">
+            <span className="text-gray-500">Token:</span>
+            <span className={clsx('font-mono', token ? 'text-green-400' : 'text-red-400')}>
+              {token ? `${token.slice(0, 6)}…${token.slice(-4)}` : '❌ not found — login first'}
+            </span>
+          </div>
+          <button onClick={run} disabled={running || !token}
+            className="flex items-center gap-2 px-4 py-2 bg-yellow-500/10 border border-yellow-500/30 hover:bg-yellow-500/20 text-yellow-400 text-sm font-medium rounded-xl transition-colors disabled:opacity-50">
+            <ShieldCheck className={clsx('w-4 h-4', running && 'animate-pulse')} />
+            {running ? 'Testing…' : 'Test all header variants on GET /api/v1/admin/config'}
+          </button>
+          <div className="space-y-2">
+            {results.map((r) => (
+              <div key={r.header} className={clsx('flex items-center gap-3 px-3 py-2 rounded-lg border text-xs',
+                r.ok ? 'bg-green-500/10 border-green-500/20' : 'bg-surface-2 border-border')}>
+                <span className={clsx('font-bold w-8 tabular-nums', r.ok ? 'text-green-400' : 'text-gray-500')}>{r.status}</span>
+                <span className={clsx('font-mono flex-1', r.ok ? 'text-green-300' : 'text-gray-500')}>{r.header}</span>
+                {r.ok && <span className="text-green-400 font-semibold">✓ USE THIS</span>}
+              </div>
+            ))}
+          </div>
+          {results.some(r => r.ok) && (
+            <p className="text-xs text-green-400 bg-green-500/10 border border-green-500/20 rounded-lg px-3 py-2">
+              Found working header! Update it in the app by re-logging in — or tell the developer which one works.
+            </p>
+          )}
+          {results.length === HEADER_VARIANTS.length && !results.some(r => r.ok) && (
+            <p className="text-xs text-red-400 bg-red-500/10 border border-red-500/20 rounded-lg px-3 py-2">
+              All headers rejected. Token may be wrong or expired — try logging out and back in.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
 
 function maskSecrets(text: string): string {
   return text.replace(
@@ -284,6 +367,8 @@ function ConfigSection() {
         </p>
         <ConfigUploadPanel onApplied={() => qc.invalidateQueries({ queryKey: ['admin-config'] })} />
       </div>
+
+      <AuthTester />
 
       {/* Divider */}
       <div className="border-t border-border my-5" />

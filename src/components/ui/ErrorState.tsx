@@ -42,12 +42,32 @@ export function ErrorState({ error, onRetry, label }: ErrorStateProps) {
 
 export function InlineError({ error }: { error: unknown }) {
   const message = getErrorMessage(error)
+  const e = error as { status?: number; data?: unknown } | null
+  const status = e?.status
+  const body   = e?.data
+
   return (
     <div className="flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
       <AlertTriangle className="w-4 h-4 text-red-400 shrink-0 mt-0.5" />
-      <div>
-        <p className="text-xs text-red-300 font-medium">Error</p>
-        <p className="text-xs text-red-400/80 font-mono mt-0.5 break-all">{message}</p>
+      <div className="flex-1 min-w-0 space-y-1">
+        <div className="flex items-center gap-2">
+          {status && (
+            <span className="text-[10px] font-bold bg-red-500/20 text-red-300 px-1.5 py-0.5 rounded font-mono">
+              {status}
+            </span>
+          )}
+          <p className="text-xs text-red-300 font-medium">
+            {status === 403 ? 'Forbidden — check your token or header name' :
+             status === 401 ? 'Unauthorized — token required' :
+             'Error'}
+          </p>
+        </div>
+        <p className="text-xs text-red-400/80 font-mono break-all">{message}</p>
+        {body !== undefined && (
+          <pre className="text-[10px] text-red-400/60 font-mono bg-red-500/5 rounded p-2 overflow-x-auto whitespace-pre-wrap break-all">
+            {typeof body === 'string' ? body : JSON.stringify(body, null, 2)}
+          </pre>
+        )}
       </div>
     </div>
   )

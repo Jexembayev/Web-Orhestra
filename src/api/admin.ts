@@ -23,22 +23,25 @@ export async function updateAdminConfig(config: AdminConfig): Promise<AdminConfi
 }
 
 export async function uploadAdminConfigFile(file: File): Promise<AdminConfig> {
-  // Try multipart first (axios auto-sets Content-Type with correct boundary).
-  // If the backend expects raw text, fall back to sending file content directly.
   const text = await file.text()
+
+  // Try plain text first (most coordinators expect raw INI body)
   try {
-    const formData = new FormData()
-    formData.append('file', file)
-    // Do NOT set Content-Type manually — axios must generate the boundary automatically.
-    const { data } = await createClient().post<AdminConfig>('/api/v1/admin/config', formData)
-    return data
-  } catch {
-    // Fallback: send raw INI text as plain text body
     const { data } = await createClient().post<AdminConfig>('/api/v1/admin/config', text, {
       headers: { 'Content-Type': 'text/plain' },
     })
     return data
+  } catch (e: unknown) {
+    const err = e as { status?: number }
+    // Don't retry on auth/server errors — only on format errors (415 Unsupported Media Type)
+    if (err.status !== 415) throw e
   }
+
+  // Fallback: multipart form (axios auto-sets boundary)
+  const formData = new FormData()
+  formData.append('file', file)
+  const { data } = await createClient().post<AdminConfig>('/api/v1/admin/config', formData)
+  return data
 }
 
 export async function createSpots(count: number): Promise<{ operationId?: string; [key: string]: unknown }> {

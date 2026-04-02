@@ -109,7 +109,7 @@ function serialiseConfig(cfg: JobConfig): Record<string, unknown> {
             return [k, { type: p.type, values: p._selected }]
           if (p.type === 'INT_RANGE' || p.type === 'FLOAT_RANGE')
             return [k, { type: p.type, min: p.min, max: p.max, step: p.step }]
-          return [k, { type: p.type, value: p.value }]
+          return [k, { type: p.type, value: (p as ConstParam).value }]
         })
       ),
     })),

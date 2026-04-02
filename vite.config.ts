@@ -19,6 +19,17 @@ export default defineConfig(({ mode }) => {
         '/api': {
           target: apiTarget,
           changeOrigin: true,
+          secure: false,
+        },
+      },
+    },
+    preview: {
+      port: 4173,
+      proxy: {
+        '/api': {
+          target: apiTarget,
+          changeOrigin: true,
+          secure: false,
         },
       },
     },

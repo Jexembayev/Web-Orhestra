@@ -105,41 +105,58 @@ function HeartbeatTicker({ hb, stale }: { hb: string | number | undefined; stale
 }
 
 // ── Spot card (grid view) ─────────────────────────────────────────────────────
+function fmt(n: number | undefined | null, unit = '', decimals = 1): string {
+  if (n == null) return '—'
+  return `${Number(n).toFixed(decimals)}${unit}`
+}
+
 function SpotCard({ spot, avgCpu, spark }: { spot: SpotNode; avgCpu: number | null; spark: number[] }) {
   const stale = isStale(spot.lastHeartbeat)
   const raw = spot.cpuLoad != null ? normalizeCpu(Number(spot.cpuLoad)) : null
   const displayCpu = avgCpu ?? raw
-  const ramUsed  = spot.ramUsedMb  != null ? Number(spot.ramUsedMb)  : null
-  const ramTotal = spot.ramTotalMb != null ? Number(spot.ramTotalMb) : null
-  const ramPct   = ramUsed != null && ramTotal ? Math.round((ramUsed / ramTotal) * 100) : null
+
+  // RAM — supports both memoryUsed/memoryTotal (MB) and legacy ramUsedMb/ramTotalMb
+  const ramUsedMb  = spot.memoryUsed  ?? (spot as Record<string,unknown>).ramUsedMb  as number | undefined
+  const ramTotalMb = spot.memoryTotal ?? (spot as Record<string,unknown>).ramTotalMb as number | undefined
+  const ramPct     = ramUsedMb != null && ramTotalMb ? Math.round((Number(ramUsedMb) / Number(ramTotalMb)) * 100) : null
+
+  // JVM heap
+  const jvmPct = spot.jvmHeapUsedMb != null && spot.jvmHeapMaxMb
+    ? Math.round((spot.jvmHeapUsedMb / spot.jvmHeapMaxMb) * 100) : null
+
+  // Disk
+  const diskPct = spot.diskFreeGb != null && spot.totalDiskGb
+    ? Math.round(((spot.totalDiskGb - spot.diskFreeGb) / spot.totalDiskGb) * 100) : null
 
   const isUp = spot.status === 'UP'
+  const cores = spot.cores ?? spot.totalCores
 
   return (
     <div className={clsx(
       'bg-surface-1 border rounded-2xl overflow-hidden transition-colors',
       stale && isUp ? 'border-yellow-500/30' : isUp ? 'border-border' : 'border-red-500/20 opacity-60'
     )}>
-      {/* header strip */}
-      <div className={clsx(
-        'flex items-center justify-between px-4 py-3',
-        isUp ? 'bg-green-500/5' : 'bg-red-500/5'
-      )}>
+      {/* header */}
+      <div className={clsx('flex items-center justify-between px-4 py-3', isUp ? 'bg-green-500/5' : 'bg-red-500/5')}>
         <div className="flex items-center gap-3">
-          {/* icon */}
-          <div className={clsx(
-            'w-9 h-9 rounded-xl flex items-center justify-center border',
-            isUp ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/10 border-red-500/20'
-          )}>
+          <div className={clsx('w-9 h-9 rounded-xl flex items-center justify-center border',
+            isUp ? 'bg-green-500/10 border-green-500/20' : 'bg-red-500/10 border-red-500/20')}>
             <Server className={clsx('w-4 h-4', isUp ? 'text-green-400' : 'text-red-400')} />
           </div>
           <div>
-            <p className="text-sm font-bold text-gray-100 font-mono">SPOT-{spot.spotId}</p>
-            {spot.ipAddress && (
-              <p className="text-[10px] text-gray-500 font-mono flex items-center gap-1">
-                <Globe className="w-2.5 h-2.5" />{String(spot.ipAddress)}
-              </p>
-            )}
+            <p className="text-sm font-bold text-gray-100 font-mono">
+              {spot.hostname ?? `SPOT-${spot.spotId}`}
+            </p>
+            <div className="flex items-center gap-2 mt-0.5">
+              {spot.ipAddress && (
+                <span className="text-[10px] text-gray-500 font-mono flex items-center gap-0.5">
+                  <Globe className="w-2.5 h-2.5" />{spot.ipAddress}
+                </span>
+              )}
+              {spot.osName && (
+                <span className="text-[10px] text-gray-600 truncate max-w-[100px]">{spot.osName}</span>
+              )}
+            </div>
           </div>
         </div>
         <div className="flex flex-col items-end gap-1">
@@ -148,36 +165,27 @@ function SpotCard({ spot, avgCpu, spark }: { spot: SpotNode; avgCpu: number | nu
         </div>
       </div>
 
-      {/* body */}
-      <div className="px-4 py-3 space-y-3">
+      {/* metrics */}
+      <div className="px-4 py-3 space-y-2.5">
         {/* CPU */}
         {displayCpu !== null && (
           <div>
             <div className="flex items-center justify-between mb-1">
               <span className="text-[10px] text-gray-500 flex items-center gap-1">
                 <Cpu className="w-3 h-3" />CPU
-                {avgCpu !== null && raw !== null && raw !== avgCpu && (
-                  <span className="text-gray-700 ml-1">avg</span>
+                {spot.loadAvg1m != null && (
+                  <span className="text-gray-700 ml-1">load {fmt(spot.loadAvg1m)}</span>
                 )}
               </span>
               <div className="flex items-center gap-2">
-                <Sparkline
-                  values={spark}
-                  color={displayCpu > 80 ? '#ef4444' : displayCpu > 60 ? '#eab308' : '#22c55e'}
-                />
-                <span className={clsx(
-                  'text-xs font-bold tabular-nums w-12 text-right',
-                  displayCpu > 80 ? 'text-red-400' : displayCpu > 60 ? 'text-yellow-400' : 'text-green-400'
-                )}>
+                <Sparkline values={spark} color={displayCpu > 80 ? '#ef4444' : displayCpu > 60 ? '#eab308' : '#22c55e'} />
+                <span className={clsx('text-xs font-bold tabular-nums w-12 text-right',
+                  displayCpu > 80 ? 'text-red-400' : displayCpu > 60 ? 'text-yellow-400' : 'text-green-400')}>
                   {displayCpu}%
                 </span>
               </div>
             </div>
-            <ProgressBar
-              value={displayCpu}
-              size="sm"
-              color={displayCpu > 80 ? 'red' : displayCpu > 60 ? 'yellow' : 'green'}
-            />
+            <ProgressBar value={displayCpu} size="sm" color={displayCpu > 80 ? 'red' : displayCpu > 60 ? 'yellow' : 'green'} />
           </div>
         )}
 
@@ -185,27 +193,63 @@ function SpotCard({ spot, avgCpu, spark }: { spot: SpotNode; avgCpu: number | nu
         {ramPct !== null && (
           <div>
             <div className="flex items-center justify-between mb-1">
-              <span className="text-[10px] text-gray-500 flex items-center gap-1">
-                <MemoryStick className="w-3 h-3" />RAM
-              </span>
+              <span className="text-[10px] text-gray-500 flex items-center gap-1"><MemoryStick className="w-3 h-3" />RAM</span>
               <span className="text-xs text-gray-400 tabular-nums">
-                {ramUsed != null ? Math.round(ramUsed / 1024) : '?'} / {ramTotal != null ? Math.round(ramTotal / 1024) : '?'} GB
+                {fmt(Number(ramUsedMb) / 1024, ' GB')} / {fmt(Number(ramTotalMb) / 1024, ' GB')}
               </span>
             </div>
             <ProgressBar value={ramPct} size="sm" color={ramPct > 85 ? 'red' : ramPct > 70 ? 'yellow' : 'blue'} />
           </div>
         )}
 
+        {/* JVM Heap */}
+        {jvmPct !== null && (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] text-gray-500">JVM Heap</span>
+              <span className="text-xs text-gray-400 tabular-nums">
+                {fmt(spot.jvmHeapUsedMb, ' MB', 0)} / {fmt(spot.jvmHeapMaxMb, ' MB', 0)}
+              </span>
+            </div>
+            <ProgressBar value={jvmPct} size="sm" color={jvmPct > 85 ? 'red' : jvmPct > 70 ? 'yellow' : 'blue'} />
+          </div>
+        )}
+
+        {/* Disk */}
+        {diskPct !== null && (
+          <div>
+            <div className="flex items-center justify-between mb-1">
+              <span className="text-[10px] text-gray-500">Disk</span>
+              <span className="text-xs text-gray-400 tabular-nums">
+                {fmt(spot.diskFreeGb, ' GB free')} / {fmt(spot.totalDiskGb, ' GB')}
+              </span>
+            </div>
+            <ProgressBar value={diskPct} size="sm" color={diskPct > 90 ? 'red' : diskPct > 75 ? 'yellow' : 'blue'} />
+          </div>
+        )}
+
         {/* stats row */}
-        <div className="grid grid-cols-3 gap-2">
-          <MiniStat icon={<Zap className="w-3 h-3" />} label="Tasks" value={String(spot.runningTasks ?? 0)} />
-          <MiniStat icon={<Cpu className="w-3 h-3" />} label="Cores" value={String(spot.totalCores ?? '—')} />
-          <MiniStat
-            icon={<Activity className="w-3 h-3" />}
-            label="Heartbeat"
-            value={<HeartbeatTicker hb={spot.lastHeartbeat} stale={stale} />}
-          />
+        <div className="grid grid-cols-4 gap-1.5 pt-0.5">
+          <MiniStat icon={<Zap className="w-3 h-3" />}      label="Tasks"    value={String(spot.runningTasks ?? 0)} />
+          <MiniStat icon={<Cpu className="w-3 h-3" />}      label="Cores"    value={String(cores ?? '—')} />
+          <MiniStat icon={<Activity className="w-3 h-3" />} label="Beat"     value={<HeartbeatTicker hb={spot.lastHeartbeat} stale={stale} />} />
+          <MiniStat icon={<Zap className="w-3 h-3" />}      label="Cached"   value={String(spot.cachedArtifacts ?? '—')} />
         </div>
+
+        {/* agent info footer */}
+        {(spot.agentVersion || spot.jvmVersion) && (
+          <div className="flex items-center gap-3 pt-1 border-t border-border/50">
+            {spot.agentVersion && (
+              <span className="text-[10px] text-gray-700">agent <span className="text-gray-500">{spot.agentVersion}</span></span>
+            )}
+            {spot.jvmVersion && (
+              <span className="text-[10px] text-gray-700 truncate">jvm <span className="text-gray-500">{String(spot.jvmVersion).split(' ')[0]}</span></span>
+            )}
+            {spot.swapUsedMb != null && (
+              <span className="text-[10px] text-gray-700 ml-auto">swap <span className="text-gray-500">{fmt(spot.swapUsedMb, ' MB', 0)}</span></span>
+            )}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -317,31 +361,58 @@ function buildTableColumns(avgCpuMap: Map<string, number | null>, sparkMap: Map<
 }
 
 // ── Diag panel ────────────────────────────────────────────────────────────────
-interface DiagResult { label: string; url: string; status?: number; ok: boolean; body?: unknown; error?: string; ms: number }
+import axios from 'axios'
+import { getAdminToken } from '@/store/authStore'
+
+interface DiagResult {
+  label: string; url: string; status?: number; ok: boolean
+  body?: unknown; error?: string; ms: number; sentHeaders?: Record<string, string>
+}
+
+const HEADER_VARIANTS = [
+  'ORHESTRA_ADMIN_KEY',
+  'X-Orhestra-Admin-Key',
+  'X-Admin-Key',
+  'Authorization',
+]
 
 function DiagPanel() {
-  const [open, setOpen] = useState(false)
+  const [open, setOpen]       = useState(false)
   const [running, setRunning] = useState(false)
   const [results, setResults] = useState<DiagResult[]>([])
+  const [headerKey, setHeaderKey] = useState(HEADER_VARIANTS[0])
+
+  const token = getAdminToken()
+  const tokenPreview = token ? `${token.slice(0, 6)}…${token.slice(-4)}` : '❌ не найден'
 
   const PROBES = [
-    { label: 'GET /api/v1/spots',      url: '/api/v1/spots' },
-    { label: 'GET /api/v1/health',     url: '/api/v1/health' },
-    { label: 'GET /internal/v1/spots', url: '/internal/v1/spots' },
+    { label: 'GET /api/v1/health',           url: '/api/v1/health',           auth: false },
+    { label: 'GET /api/v1/spots',            url: '/api/v1/spots',            auth: true  },
+    { label: 'GET /api/v1/admin/config',     url: '/api/v1/admin/config',     auth: true  },
+    { label: 'GET /api/v1/parameter-schema', url: '/api/v1/parameter-schema', auth: true  },
   ]
 
   const runDiag = async () => {
     setRunning(true); setResults([])
-    const client = createClient()
     const out: DiagResult[] = []
     for (const probe of PROBES) {
       const t0 = Date.now()
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' }
+      if (probe.auth && token) headers[headerKey] = token
       try {
-        const res = await client.get(probe.url)
-        out.push({ label: probe.label, url: probe.url, status: res.status, ok: true, body: res.data, ms: Date.now() - t0 })
+        const res = await axios.get(probe.url, { headers, timeout: 8000 })
+        out.push({ label: probe.label, url: probe.url, status: res.status, ok: true, body: res.data, ms: Date.now() - t0, sentHeaders: headers })
       } catch (e: unknown) {
-        const ae = e as { status?: number; message?: string; data?: unknown }
-        out.push({ label: probe.label, url: probe.url, status: ae.status, ok: false, error: ae.message, body: ae.data, ms: Date.now() - t0 })
+        const ae = e as { response?: { status: number; data: unknown }; message?: string }
+        out.push({
+          label: probe.label, url: probe.url,
+          status: ae.response?.status,
+          ok: false,
+          error: ae.message,
+          body: ae.response?.data,
+          ms: Date.now() - t0,
+          sentHeaders: headers,
+        })
       }
       setResults([...out])
     }
@@ -356,26 +427,99 @@ function DiagPanel() {
         <span className="text-sm font-medium text-gray-300">Diagnostics</span>
         <span className="text-xs text-gray-600 ml-1">— probe coordinator endpoints</span>
       </button>
+
       {open && (
         <div className="px-4 py-4 bg-surface-1 space-y-4">
+
+          {/* Token status */}
+          <div className="flex items-center gap-3 px-3 py-2.5 bg-surface-2 rounded-xl border border-border text-xs">
+            <span className="text-gray-500">Token in store:</span>
+            <span className={clsx('font-mono', token ? 'text-green-400' : 'text-red-400')}>{tokenPreview}</span>
+          </div>
+
+          {/* Header key selector */}
+          <div className="space-y-1.5">
+            <p className="text-xs text-gray-500">Header name to try:</p>
+            <div className="flex flex-wrap gap-2">
+              {HEADER_VARIANTS.map((h) => (
+                <button key={h} onClick={() => setHeaderKey(h)}
+                  className={clsx('px-2.5 py-1 rounded-lg text-xs font-mono border transition-colors',
+                    headerKey === h
+                      ? 'bg-blue-500/20 border-blue-500/40 text-blue-300'
+                      : 'bg-surface-2 border-border text-gray-500 hover:text-gray-300'
+                  )}>
+                  {h}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <button onClick={runDiag} disabled={running}
             className="flex items-center gap-2 px-4 py-2 bg-yellow-500/10 border border-yellow-500/30 hover:bg-yellow-500/20 text-yellow-400 text-sm font-medium rounded-xl transition-colors disabled:opacity-50">
             <Wifi className={clsx('w-4 h-4', running && 'animate-pulse')} />
             {running ? 'Probing...' : 'Run Diagnostics'}
           </button>
+
           {results.map((r) => (
             <div key={r.url} className={clsx('rounded-xl border overflow-hidden', r.ok ? 'border-green-500/20' : 'border-red-500/20')}>
               <div className={clsx('flex items-center gap-3 px-3 py-2', r.ok ? 'bg-green-500/10' : 'bg-red-500/10')}>
-                <span className={clsx('text-xs font-bold', r.ok ? 'text-green-400' : 'text-red-400')}>{r.status ?? 'ERR'}</span>
-                <span className="font-mono text-xs text-gray-300">{r.label}</span>
-                <span className="ml-auto text-xs text-gray-600">{r.ms}ms</span>
+                <span className={clsx('text-xs font-bold tabular-nums w-8', r.ok ? 'text-green-400' : 'text-red-400')}>
+                  {r.status ?? 'ERR'}
+                </span>
+                <span className="font-mono text-xs text-gray-300 flex-1">{r.label}</span>
+                <span className="text-xs text-gray-600">{r.ms}ms</span>
               </div>
-              {r.body !== undefined && <div className="p-3"><RawJson data={r.body} /></div>}
+              {r.sentHeaders && (
+                <div className="px-3 py-1.5 bg-surface-2/50 border-t border-border/50">
+                  <p className="text-[10px] text-gray-600 mb-1">Sent headers:</p>
+                  {Object.entries(r.sentHeaders).map(([k, v]) => (
+                    <p key={k} className="font-mono text-[10px] text-gray-500">
+                      <span className="text-gray-400">{k}:</span> {k.toLowerCase().includes('key') || k.toLowerCase().includes('auth') ? `${v.slice(0,6)}…` : v}
+                    </p>
+                  ))}
+                </div>
+              )}
+              {r.body !== undefined && <div className="p-3 border-t border-border/50"><RawJson data={r.body} /></div>}
               {r.error && !r.body && <p className="px-3 py-2 font-mono text-xs text-red-400">{r.error}</p>}
             </div>
           ))}
         </div>
       )}
+    </div>
+  )
+}
+
+// ── Ghost card for provisioning VMs ──────────────────────────────────────────
+function GhostSpotCard({ index }: { index: number }) {
+  return (
+    <div className="bg-surface-1 border border-dashed border-border rounded-2xl overflow-hidden opacity-60">
+      <div className="flex items-center justify-between px-4 py-3 bg-surface-2/50">
+        <div className="flex items-center gap-3">
+          <div className="w-9 h-9 rounded-xl flex items-center justify-center border border-border bg-surface-2">
+            <Server className="w-4 h-4 text-gray-600" />
+          </div>
+          <div>
+            <p className="text-sm font-bold text-gray-500 font-mono">VM-{index + 1}</p>
+            <p className="text-[10px] text-gray-600 flex items-center gap-1 mt-0.5">
+              <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 animate-pulse inline-block" />
+              Booting up…
+            </p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-yellow-500/10 border border-yellow-500/20">
+          <span className="w-1.5 h-1.5 rounded-full bg-yellow-400 animate-pulse" />
+          <span className="text-xs text-yellow-400">Provisioning</span>
+        </div>
+      </div>
+      <div className="px-4 py-4 space-y-2">
+        <div className="h-2 bg-surface-2 rounded-full w-3/4 animate-pulse" />
+        <div className="h-2 bg-surface-2 rounded-full w-1/2 animate-pulse" />
+        <div className="grid grid-cols-4 gap-1.5 pt-1">
+          {[...Array(4)].map((_, i) => (
+            <div key={i} className="h-10 bg-surface-2 rounded-lg animate-pulse" />
+          ))}
+        </div>
+      </div>
     </div>
   )
 }
@@ -391,6 +535,17 @@ export function SpotsPage() {
     queryFn: fetchSpots,
     refetchInterval: 3000,
     retry: 1,
+  })
+
+  // Provision status to show ghost cards for VMs that haven't registered yet
+  const { data: provisionStatus } = useQuery({
+    queryKey: ['provision-status'],
+    queryFn: async () => {
+      const { data } = await createClient().get<{ state: string; vmCount?: number }>('/api/v1/admin/spots/create/status')
+      return data
+    },
+    refetchInterval: 5000,
+    retry: false,
   })
 
   const spots = data ?? []
@@ -443,24 +598,38 @@ export function SpotsPage() {
         </div>
       </div>
 
+
       {isLoading && <LoadingState label="Fetching SPOT nodes..." />}
       {isError && <ErrorState error={error} onRetry={() => refetch()} />}
 
-      {!isLoading && !isError && (
+      {(!isLoading && !isError) && (
         <>
           {viewMode === 'grid' ? (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              {spots.length === 0
-                ? <div className="col-span-full text-center py-16 text-gray-500 text-sm">No SPOT nodes registered</div>
-                : spots.map((s) => (
-                    <SpotCard
-                      key={s.spotId}
-                      spot={s}
-                      avgCpu={avgCpuMap.get(s.spotId) ?? null}
-                      spark={sparkMap.get(s.spotId) ?? []}
-                    />
-                  ))
-              }
+              {spots.map((s) => (
+                <SpotCard
+                  key={s.spotId}
+                  spot={s}
+                  avgCpu={avgCpuMap.get(s.spotId) ?? null}
+                  spark={sparkMap.get(s.spotId) ?? []}
+                />
+              ))}
+
+              {/* Ghost cards for VMs that provisioned but haven't sent hello yet */}
+              {(() => {
+                const vmCount = provisionStatus?.vmCount ?? 0
+                const pending = Math.max(0, vmCount - spots.length)
+                if (pending === 0) return null
+                return [...Array(pending)].map((_, i) => (
+                  <GhostSpotCard key={`ghost-${i}`} index={spots.length + i} />
+                ))
+              })()}
+
+              {spots.length === 0 && !provisionStatus?.vmCount && (
+                <div className="col-span-full text-center py-16 text-gray-500 text-sm">
+                  No SPOT nodes registered yet
+                </div>
+              )}
             </div>
           ) : (
             <Card padding="none">

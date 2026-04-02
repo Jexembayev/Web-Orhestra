@@ -3,10 +3,30 @@ import { createClient } from './client'
 export interface SpotNode {
   spotId: string
   status: 'UP' | 'DOWN' | string
-  cpuLoad?: number
-  runningTasks?: number
+
+  // /hello fields
+  hostname?: string
+  agentVersion?: string
+  osName?: string
+  jvmVersion?: string
+  totalDiskGb?: number
+  ipAddress?: string
+  cores?: number
   totalCores?: number
+
+  // /heartbeat fields
+  cpuLoad?: number
+  loadAvg1m?: number
+  memoryUsed?: number
+  memoryTotal?: number
+  swapUsedMb?: number
+  diskFreeGb?: number
+  jvmHeapUsedMb?: number
+  jvmHeapMaxMb?: number
+  cachedArtifacts?: number
+  runningTasks?: number
   lastHeartbeat?: string | number
+
   [key: string]: unknown
 }
 
